@@ -1,67 +1,67 @@
 # x86 bird
 
-Um bootloader de dois estágios e um kernel que roda um jogo no estilo Flappy Bird. Tudo foi escrito em Assembly x86 de 16 bits (modo real) e roda direto no hardware, sem sistema operacional, usando só as interrupções da BIOS.
+A two-stage bootloader and a kernel that runs a Flappy Bird-style game. It's all written in 16-bit x86 Assembly (real mode) and runs on bare metal: there's no operating system, only BIOS interrupts.
 
-O projeto foi feito para a disciplina **Infraestrutura de Software** (3º período).
+We built it for the **Software Infrastructure** course (*Infraestrutura de Software*) in the 3rd semester of our degree.
 
-| Menu | Jogo |
+| Menu | Game |
 |:---:|:---:|
-| ![Menu](docs/menu.png) | ![Jogo](docs/game.png) |
+| ![Menu](docs/menu.png) | ![Game](docs/game.png) |
 
-<sub>Imagens geradas a partir dos sprites definidos em `kernel.asm` (paleta VGA padrão, escala 2x).</sub>
+<sub>These images are generated from the sprites in `kernel.asm` (default VGA palette, 2x scale).</sub>
 
-## Como funciona
+## How it works
 
-O disco é um disquete de 512 bytes por setor, montado assim:
+The disk is a floppy image with 512-byte sectors, laid out like this:
 
-| Setor | Arquivo | Carregado em | Função |
+| Sector | File | Loaded at | Role |
 |---|---|---|---|
-| 1 | `boot1.asm` | `0x7C00` (pela BIOS) | Primeiro estágio: carrega o `boot2` |
-| 2 | `boot2.asm` | `0x0500` | Segundo estágio: carrega o kernel |
-| 3–32 | `kernel.asm` | `0x7E00` | O jogo |
+| 1 | `boot1.asm` | `0x7C00` (by the BIOS) | Stage 1: loads `boot2` |
+| 2 | `boot2.asm` | `0x0500` | Stage 2: loads the kernel |
+| 3–32 | `kernel.asm` | `0x7E00` | The game |
 
-### `boot1.asm`: primeiro estágio
+### `boot1.asm`: stage 1
 
-A BIOS carrega o primeiro setor do disco em `0x7C00` e o executa porque ele termina com a assinatura `0xAA55`. Esse estágio:
+The BIOS loads the first sector of the disk at `0x7C00` and runs it, because the sector ends with the `0xAA55` boot signature. This stage:
 
-1. Zera os registradores de segmento.
-2. Reseta o controlador de disco (`int 13h`, `AH=00h`).
-3. Lê o setor 2 para `0x0000:0x0500` (`int 13h`, `AH=02h`) e tenta de novo se der erro.
-4. Salta para `0x500`.
+1. Clears the segment registers.
+2. Resets the disk controller (`int 13h`, `AH=00h`).
+3. Reads sector 2 into `0x0000:0x0500` (`int 13h`, `AH=02h`), and tries again if the read fails.
+4. Jumps to `0x500`.
 
-### `boot2.asm`: segundo estágio
+### `boot2.asm`: stage 2
 
-1. Imprime `Rodando Kernel...` caractere por caractere, com um delay feito por laço de espera, em modo teletipo (`int 10h`, `AH=0Eh`).
-2. Reseta o disco e lê **30 setores** a partir do setor 3 para `0x07E0:0x0000` (endereço físico `0x7E00`).
-3. Salta para o kernel.
+1. Prints `Rodando Kernel...` ("Running kernel...") one character at a time, using a busy-wait delay and teletype output (`int 10h`, `AH=0Eh`).
+2. Resets the disk and reads **30 sectors**, starting at sector 3, into `0x07E0:0x0000` (physical address `0x7E00`).
+3. Jumps to the kernel.
 
-### `kernel.asm`: o jogo
+### `kernel.asm`: the game
 
-O kernel entra no **modo de vídeo 13h** (320×200, 256 cores) e desenha escrevendo direto na memória de vídeo em `0xA000`. As variáveis de estado ficam em endereços fixos de memória (`0xFA00`–`0xFA1C`).
+The kernel switches to **VGA mode 13h** (320×200, 256 colors) and draws by writing directly to video memory at `0xA000`. Game state is kept at fixed memory addresses (`0xFA00`–`0xFA1C`).
 
-- **Menu:** mostra o logo *x86 bird* (bitmap de 200×48) e o passarinho voando sozinho, batendo as asas aleatoriamente para ficar entre as alturas 80 e 120. Aperte `Espaço` para começar.
-- **Laço do jogo**, uma vez por tick do timer da BIOS (cerca de 18,2 Hz, lido em `0x046C`):
-  1. Redesenha o fundo (`rep stosb` na tela inteira).
-  2. Lê o teclado sem bloquear (`int 16h`, `AH=01h`).
-  3. Desenha o cano e o pássaro. O pássaro tem dois sprites de 16×8, um de asa para cima (subindo) e outro de asa para baixo (caindo).
-  4. Atualiza o placar, testa colisão e move o pássaro e o cano.
-- **Física:** a gravidade soma 2 à velocidade a cada frame, até o máximo de 5. O pulo coloca a velocidade em −10.
-- **Canos:** têm 30 px de largura, com uma abertura de 50 px, e andam 10 px por frame. Quando um cano sai da tela, a altura da abertura é sorteada usando o contador de ticks do relógio (`int 1Ah`).
-- **Pontuação:** sobe 1 a cada cano que o pássaro passa. O jogo guarda o recorde (`Max Score`) enquanto a máquina estiver ligada.
-- **Game over:** acontece ao bater no cano ou cair no chão. Aperte `[ENTER]` para reiniciar.
+- **Menu:** shows the *x86 bird* logo (a 200×48 bitmap) and a bird that flies on its own. The bird flaps at random to stay between heights 80 and 120. Press `Space` to start.
+- **Game loop:** runs once per BIOS timer tick (about 18.2 Hz, read from `0x046C`). Each frame, the game:
+  1. Redraws the background (`rep stosb` over the whole screen).
+  2. Checks the keyboard without blocking (`int 16h`, `AH=01h`).
+  3. Draws the pipe and the bird. The bird has two 16×8 sprites: wings up while it rises and wings down while it falls.
+  4. Updates the score, checks for collisions, and moves the bird and the pipe.
+- **Physics:** gravity adds 2 to the bird's speed each frame, up to a maximum of 5. A jump sets the speed to −10.
+- **Pipes:** each pipe is 30 px wide, has a 50 px gap, and moves 10 px per frame. When a pipe leaves the screen, the game picks a new random gap height from the clock tick count (`int 1Ah`).
+- **Score:** goes up by 1 for each pipe the bird passes. The game keeps the high score (`Max Score`) until the machine is turned off.
+- **Game over:** happens when the bird hits a pipe or falls to the ground. Press `Enter` to restart.
 
-Os números do placar são convertidos em texto por uma rotina própria (`int_to_char`), que separa os dígitos e os coloca na pilha antes de imprimir.
+The score is converted to text by a custom routine, `int_to_char`. It splits the number into digits and pushes them onto the stack before printing them.
 
-## Controles
+## Controls
 
-| Tecla | Ação |
+| Key | Action |
 |---|---|
-| `Espaço` | Começar / pular |
-| `Enter` | Reiniciar depois do game over |
+| `Space` | Start / jump |
+| `Enter` | Restart after game over |
 
-## Como rodar
+## Running
 
-Você precisa do [NASM](https://www.nasm.us/) e do [QEMU](https://www.qemu.org/).
+You need [NASM](https://www.nasm.us/) and [QEMU](https://www.qemu.org/):
 
 ```bash
 # macOS
@@ -71,32 +71,32 @@ brew install nasm qemu
 sudo apt install nasm qemu-system-x86
 ```
 
-Depois, rode:
+Then run:
 
 ```bash
 make
 ```
 
-O `Makefile` faz o seguinte:
+`make` does the following:
 
-1. Cria uma imagem de disco vazia (`disk.img`, com 100 setores de 512 bytes).
-2. Monta `boot1`, `boot2` e `kernel` em binário puro (`nasm -f bin`).
-3. Grava cada binário no seu setor com `dd`.
-4. Inicia `qemu-system-i386 -fda disk.img`.
-5. Apaga os arquivos gerados quando o QEMU é fechado.
+1. Creates a blank disk image (`disk.img`, 100 sectors of 512 bytes).
+2. Assembles `boot1`, `boot2` and `kernel` into flat binaries (`nasm -f bin`).
+3. Writes each binary to its sector with `dd`.
+4. Starts `qemu-system-i386 -fda disk.img`.
+5. Deletes the generated files when you close QEMU.
 
-## Estrutura
+## Project structure
 
 ```
 .
-├── boot1.asm   # estágio 1: setor de boot (512 bytes, assinatura 0xAA55)
-├── boot2.asm   # estágio 2: carrega o kernel em 0x7E00
-├── kernel.asm  # jogo x86 bird (modo 13h)
-├── Makefile    # monta, gera o disk.img e roda no QEMU
-└── docs/       # imagens do README
+├── boot1.asm   # stage 1: boot sector (512 bytes, 0xAA55 signature)
+├── boot2.asm   # stage 2: loads the kernel at 0x7E00
+├── kernel.asm  # the x86 bird game (mode 13h)
+├── Makefile    # assembles, builds disk.img and runs it in QEMU
+└── docs/       # images used in this README
 ```
 
-## Equipe
+## Team
 
 - Mateus Araújo Neves (`man2`)
 - Luan Bezerra Coelho (`lbc2`)
